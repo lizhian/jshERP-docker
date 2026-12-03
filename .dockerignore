@@ -1,0 +1,9 @@
+*
+!upstream/
+upstream/*
+!upstream/LICENSE
+!upstream/jshERP-boot/
+!upstream/jshERP-web/
+upstream/jshERP-web/node_modules/
+upstream/jshERP-web/dist/
+upstream/jshERP-boot/target/

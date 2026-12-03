@@ -1,0 +1,62 @@
+name: Publish frontend release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publish-frontend
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Resolve upstream version
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ref=$(gh api 'repos/jishenghua/jshERP/tags?per_page=1' --jq '.[0] | [.name, .commit.sha] | @tsv')
+          read -r upstream_tag upstream_sha <<< "$ref"
+          test -n "$upstream_tag"
+          [[ $upstream_sha =~ ^[0-9a-f]{40}$ ]]
+          printf 'tag=%s\nsha=%s\n' "$upstream_tag" "$upstream_sha" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: jishenghua/jshERP
+          ref: ${{ steps.version.outputs.sha }}
+          path: upstream
+          persist-credentials: false
+
+      - name: Build frontend and zip the static files
+        run: |
+          docker buildx build --target frontend --output type=local,dest=dist .
+          (cd dist && zip -qr ../jshERP-web.zip .)
+
+      - name: Publish frontend asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPSTREAM_TAG: ${{ steps.version.outputs.tag }}
+          UPSTREAM_SHA: ${{ steps.version.outputs.sha }}
+        run: |
+          asset=jshERP-web.zip
+          if release=$(gh release view --repo "$GITHUB_REPOSITORY" --json assets,isDraft -- "$UPSTREAM_TAG"); then
+            if ! jq -e --arg asset "$asset" '.assets | any(.name == $asset and .state == "uploaded")' <<< "$release" >/dev/null; then
+              gh release upload --repo "$GITHUB_REPOSITORY" -- "$UPSTREAM_TAG" "$asset"
+            fi
+            if jq -e '.isDraft' <<< "$release" >/dev/null; then
+              gh release edit --repo "$GITHUB_REPOSITORY" --draft=false -- "$UPSTREAM_TAG"
+            fi
+          else
+            gh release create --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --title "jshERP Web $UPSTREAM_TAG" \
+              --notes "Frontend built from https://github.com/jishenghua/jshERP/commit/$UPSTREAM_SHA" \
+              -- "$UPSTREAM_TAG" "$asset"
+          fi
