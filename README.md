@@ -14,6 +14,42 @@ docker run --rm -p 9999:9999 --env-file backend.env \
 
 在 `backend.env` 中设置 `SPRING_DATASOURCE_URL`、`SPRING_DATASOURCE_USERNAME`、`SPRING_DATASOURCE_PASSWORD`、`SPRING_REDIS_HOST`、`SPRING_REDIS_PORT` 和 `SPRING_REDIS_PASSWORD`。MySQL 和 Redis 需能从容器访问。首次部署按[上游部署文档](https://www.gyjerp.com/doc/archive/deploy.html)导入与版本匹配的 `jsh_erp.sql`，登录后修改上游默认密码。
 
+### 用 Docker Compose 部署后端
+
+首次部署时，在 MySQL 中新建空的 `jsh_erp` 库，导入与后端版本匹配的初始化 SQL（[v3.6 的 `jsh_erp.sql`](https://github.com/jishenghua/jshERP/blob/v3.6/jshERP-boot/docs/jsh_erp.sql)）。脚本包含 `DROP TABLE`，只对新建的空库执行。
+
+把后端服务加到 `compose.yaml`，直接在 `environment` 里填写连接参数。
+
+```yaml
+services:
+  jsherp-backend:
+    image: ghcr.io/lizhian/jsherp-docker:v3.6
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:9999:9999"
+    environment:
+      SPRING_DATASOURCE_URL: "jdbc:mysql://mysql:3306/jsh_erp?useUnicode=true&characterEncoding=utf8&useCursorFetch=true&defaultFetchSize=500&allowMultiQueries=true&rewriteBatchedStatements=true"
+      SPRING_DATASOURCE_USERNAME: "jsherp"
+      SPRING_DATASOURCE_PASSWORD: "替换为 MySQL 密码"
+      SPRING_REDIS_HOST: "redis"
+      SPRING_REDIS_PORT: "6379"
+      SPRING_REDIS_PASSWORD: "替换为 Redis 密码"
+    volumes:
+      - jsherp-uploads:/app/uploads
+
+volumes:
+  jsherp-uploads:
+```
+
+- 将 `mysql` 和 `redis` 换成同一 Docker 网络里的实际服务名。如果连接其他机器上的服务，填写后端容器能访问的内网地址或域名。[Compose 网络说明](https://docs.docker.com/compose/how-tos/networking/)
+- 真实密码填在部署机的 Compose 文件里。密码中的字面 `$` 写成 `$$`。[Compose 变量语法](https://docs.docker.com/reference/compose-file/interpolation/)
+- 示例将 `9999` 绑定到宿主机回环地址，供同机 Nginx 反代。如果 Nginx 也在同一 Docker 网络，可以直接代理到 `http://jsherp-backend:9999/jshERP-boot/`。
+
+```sh
+docker compose up -d
+docker compose logs -f jsherp-backend
+```
+
 ## 前端 Release
 
 **Publish frontend release** 将 `jshERP-web.zip` 上传到 [GitHub Releases](https://github.com/lizhian/jshERP-docker/releases) 中的上游同名版本。重复构建同一个版本会保留已有 ZIP。
